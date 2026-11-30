@@ -11,6 +11,7 @@ import {
 } from "recharts";
 import { ArrowDown, ArrowUp, Gauge, Users } from "lucide-react";
 import { getPersonaBatchAnalysis } from "../services/api";
+import { getPersonas } from "../services/personaService";
 import {
   chartAxis,
   chartCursorStyle,
@@ -32,6 +33,47 @@ function formatNumber(value) {
     : "—";
 }
 
+/* Build a minimal batch analysis result directly from raw Firebase persona rows */
+function buildAnalysisFromFirebase(personas) {
+  if (!personas || personas.length === 0) {
+    return { analysis_status: "unavailable", persona_groups: [], criteria_contributions: [] };
+  }
+
+  const groups = personas.map((p) => ({
+    source_key: p.id,
+    persona: p.persona ?? `Persona ${p.cluster}`,
+    total_players: p.total_players ?? p.player_count ?? 0,
+    avg_saw_score: p.avg_saw_score ?? null,
+    avg_criteria: {
+      review_count: p.avg_reviews ?? p.review_count ?? null,
+      avg_playtime_hours: p.avg_playtime_hours ?? null,
+      avg_games_owned: p.avg_games_owned ?? null,
+      avg_helpful_votes: p.avg_helpful_votes ?? null,
+    },
+  }));
+
+  const totalPlayers = groups.reduce((acc, g) => acc + (g.total_players || 0), 0);
+  const weightedScore = groups.reduce(
+    (acc, g) =>
+      typeof g.avg_saw_score === "number" && Number.isFinite(g.avg_saw_score)
+        ? acc + g.avg_saw_score * (g.total_players || 0)
+        : acc,
+    0,
+  );
+  const averageSawScore = totalPlayers > 0 ? weightedScore / totalPlayers : null;
+
+  return {
+    analysis_status: "summary_only",
+    players_in_summary: totalPlayers,
+    average_saw_score: averageSawScore,
+    highest_player_score: null,
+    lowest_player_score: null,
+    persona_groups: groups,
+    criteria_contributions: [],
+    _source: "firebase_direct",
+  };
+}
+
 function PlayerPersona() {
   const [analysis, setAnalysis] = useState(null);
   const [status, setStatus] = useState("loading");
@@ -43,14 +85,24 @@ function PlayerPersona() {
     async function loadAnalysis() {
       setStatus("loading");
       try {
+        /* Try FastAPI first; it performs full SAW scoring */
         const result = await getPersonaBatchAnalysis();
         if (active) {
           setAnalysis(result);
           setStatus("success");
         }
       } catch {
-        if (active) {
-          setStatus("error");
+        /* FastAPI unavailable — fall back to direct Firebase read */
+        try {
+          const personas = await getPersonas();
+          if (active) {
+            setAnalysis(buildAnalysisFromFirebase(personas));
+            setStatus("success");
+          }
+        } catch {
+          if (active) {
+            setStatus("error");
+          }
         }
       }
     }
@@ -72,10 +124,14 @@ function PlayerPersona() {
   );
   const groupScoreData = useMemo(
     () =>
-      groups.map((group) => ({
-        persona: group.persona,
-        average: group.avg_saw_score,
-      })),
+      groups
+        .filter(
+          (g) => typeof g.avg_saw_score === "number" && Number.isFinite(g.avg_saw_score),
+        )
+        .map((group) => ({
+          persona: group.persona,
+          average: group.avg_saw_score,
+        })),
     [groups],
   );
 
@@ -122,15 +178,30 @@ function PlayerPersona() {
 
       {status === "success" && analysis?.analysis_status === "summary_only" && (
         <>
-          <div className="persona-data-note" role="status">
-            <span className="persona-data-note-icon" aria-hidden="true">
-              <Users size={18} />
-            </span>
-            <p>
-              Ringkasan ini dihitung dari data agregat kelompok yang tersedia.
-              Skor tertinggi dan terendah per individu belum tersedia.
-            </p>
-          </div>
+          {analysis._source === "firebase_direct" && (
+            <div className="persona-data-note" role="status">
+              <span className="persona-data-note-icon" aria-hidden="true">
+                <Users size={18} />
+              </span>
+              <p>
+                Data ditampilkan langsung dari ringkasan Firebase. Skor SAW
+                individual dan kontribusi kriteria tidak tersedia karena
+                backend sedang offline.
+              </p>
+            </div>
+          )}
+
+          {analysis._source !== "firebase_direct" && (
+            <div className="persona-data-note" role="status">
+              <span className="persona-data-note-icon" aria-hidden="true">
+                <Users size={18} />
+              </span>
+              <p>
+                Ringkasan ini dihitung dari data agregat kelompok yang tersedia.
+                Skor tertinggi dan terendah per individu belum tersedia.
+              </p>
+            </div>
+          )}
 
           <section
             className="dashboard-stat-grid persona-stats-grid"
@@ -166,12 +237,12 @@ function PlayerPersona() {
             />
           </section>
 
-          <ChartCard
-            id="persona-score-chart-title"
-            title="Rata-rata skor SAW per kelompok"
-            description="Perbandingan nilai rata-rata kelompok, bukan skor setiap pemain."
-          >
-            {groupScoreData.length > 0 ? (
+          {groupScoreData.length > 0 && (
+            <ChartCard
+              id="persona-score-chart-title"
+              title="Rata-rata skor SAW per kelompok"
+              description="Perbandingan nilai rata-rata kelompok, bukan skor setiap pemain."
+            >
               <div className="sentiment-chart">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={groupScoreData}>
@@ -218,19 +289,15 @@ function PlayerPersona() {
                   </BarChart>
                 </ResponsiveContainer>
               </div>
-            ) : (
-              <div className="dashboard-empty">
-                Data agregat skor persona belum tersedia.
-              </div>
-            )}
-          </ChartCard>
+            </ChartCard>
+          )}
 
-          <ChartCard
-            id="persona-contribution-title"
-            title="Kontribusi indikator terhadap skor SAW"
-            description="Kontribusi berdasarkan rata-rata indikator kelompok, bobot, dan acuan normalisasi yang telah ditetapkan."
-          >
-            {contributionData.length > 0 ? (
+          {contributionData.length > 0 && (
+            <ChartCard
+              id="persona-contribution-title"
+              title="Kontribusi indikator terhadap skor SAW"
+              description="Kontribusi berdasarkan rata-rata indikator kelompok, bobot, dan acuan normalisasi yang telah ditetapkan."
+            >
               <div className="sentiment-chart">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={contributionData}>
@@ -277,12 +344,8 @@ function PlayerPersona() {
                   </BarChart>
                 </ResponsiveContainer>
               </div>
-            ) : (
-              <div className="dashboard-empty">
-                Kontribusi kriteria belum dapat dihitung.
-              </div>
-            )}
-          </ChartCard>
+            </ChartCard>
+          )}
 
           <ChartCard
             id="persona-group-table-title"
@@ -310,18 +373,18 @@ function PlayerPersona() {
                         <td>{formatNumber(group.total_players)}</td>
                         <td>{formatNumber(group.avg_saw_score)}</td>
                         <td>
-                          {formatNumber(group.avg_criteria.review_count)}
+                          {formatNumber(group.avg_criteria?.review_count)}
                         </td>
                         <td>
                           {formatNumber(
-                            group.avg_criteria.avg_playtime_hours,
+                            group.avg_criteria?.avg_playtime_hours,
                           )}
                         </td>
                         <td>
-                          {formatNumber(group.avg_criteria.avg_games_owned)}
+                          {formatNumber(group.avg_criteria?.avg_games_owned)}
                         </td>
                         <td>
-                          {formatNumber(group.avg_criteria.avg_helpful_votes)}
+                          {formatNumber(group.avg_criteria?.avg_helpful_votes)}
                         </td>
                       </tr>
                     ))}

@@ -1418,6 +1418,105 @@ textarea:focus-visible {
   line-height: 1.55;
 }
 
+/* ── ABSA Visualization: two-column row (bar + rings) ── */
+
+.absa-viz-row {
+  display: grid;
+  grid-template-columns: 1fr 280px;
+  gap: 16px;
+  align-items: start;
+}
+
+.absa-viz-chart-card {
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  background: #ffffff;
+}
+
+.absa-viz-rings {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  background: #ffffff;
+}
+
+.absa-viz-rings-header h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.absa-viz-rings-header p {
+  margin: 6px 0 0;
+  color: #64748b;
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+/* Circular progress card */
+.absa-circular-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 12px;
+  border: 1px solid #f1f5f9;
+  border-radius: 12px;
+  background: #f8fafc;
+  text-align: center;
+}
+
+.absa-circular-ring-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.absa-circular-value {
+  position: absolute;
+  font-size: 1.1rem;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+}
+
+.absa-circular-label {
+  margin: 0;
+  color: #0f172a;
+  font-size: 0.84rem;
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.absa-circular-desc {
+  margin: 0;
+  color: #64748b;
+  font-size: 0.72rem;
+  line-height: 1.5;
+}
+
+/* Responsive: stack on small screens */
+@media (max-width: 860px) {
+  .absa-viz-row {
+    grid-template-columns: 1fr;
+  }
+
+  .absa-viz-rings {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .absa-circular-card {
+    flex: 1 1 160px;
+    max-width: 220px;
+  }
+}
+
 .sentiment-persona-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
